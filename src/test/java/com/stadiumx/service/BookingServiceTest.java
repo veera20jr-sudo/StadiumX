@@ -4,6 +4,7 @@ import com.stadiumx.dto.CreateBookingRequest;
 import com.stadiumx.entity.Match;
 import com.stadiumx.entity.MatchSeat;
 import com.stadiumx.entity.User;
+import com.stadiumx.enums.MatchStatus;
 import com.stadiumx.enums.SeatStatus;
 
 import com.stadiumx.dto.BookingResponse;
@@ -12,6 +13,7 @@ import com.stadiumx.entity.Seat;
 import com.stadiumx.enums.BookingStatus;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 import org.mockito.ArgumentCaptor;
 
@@ -21,6 +23,8 @@ import com.stadiumx.repository.MatchSeatRepository;
 import com.stadiumx.repository.UserRepository;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.mockito.InjectMocks;
@@ -52,6 +56,41 @@ class BookingServiceTest {
     private BookingService bookingService;
 
 
+    private Match futureMatch() {
+        Match match = new Match();
+        match.setMatchDateTime(LocalDateTime.now().plusDays(1));
+        return match;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = MatchStatus.class, mode = EnumSource.Mode.EXCLUDE, names = "SCHEDULED")
+    void shouldRejectNonScheduledMatchEvenWithFutureStart(MatchStatus status) {
+        Match match = futureMatch();
+        match.setStatus(status);
+        assertBookingRejectedBeforeLocking(match);
+    }
+
+    @Test
+    void shouldRejectScheduledMatchThatAlreadyStarted() {
+        Match match = new Match();
+        match.setMatchDateTime(LocalDateTime.now().minusMinutes(1));
+        assertBookingRejectedBeforeLocking(match);
+    }
+
+    private void assertBookingRejectedBeforeLocking(Match match) {
+        String email = "customer@example.com";
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(new User()));
+        when(matchRepository.findById(1L)).thenReturn(Optional.of(match));
+
+        CreateBookingRequest request = new CreateBookingRequest(1L, List.of(5L));
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> bookingService.createBooking(request, email));
+
+        assertEquals("Bookings are only allowed for future scheduled matches",
+                error.getMessage());
+        verifyNoInteractions(matchSeatRepository, bookingRepository);
+    }
+
     // TEST 1: Duplicate seat IDs
     @Test
     void shouldRejectDuplicateSeatIds() {
@@ -66,7 +105,7 @@ class BookingServiceTest {
                 );
 
         User user = new User();
-        Match match = new Match();
+        Match match = futureMatch();
 
         when(userRepository.findByEmail(customerEmail))
                 .thenReturn(Optional.of(user));
@@ -104,7 +143,7 @@ class BookingServiceTest {
                 );
 
         User user = new User();
-        Match match = mock(Match.class);
+        Match match = spy(futureMatch());
 
         when(match.getId()).thenReturn(1L);
 
@@ -160,7 +199,7 @@ class BookingServiceTest {
             User user = new User();
 
             // The match the customer wants to book
-            Match requestedMatch = mock(Match.class);
+            Match requestedMatch = spy(futureMatch());
             when(requestedMatch.getId()).thenReturn(1L);
 
             // The match the selected seat actually belongs to
@@ -206,7 +245,7 @@ class BookingServiceTest {
         }
 
     @Test
-    void shouldCreateBookingSuccessfully() {
+    void shouldCreateBookingForFutureScheduledMatch() {
 
         // ARRANGE: Prepare customer and match
 
@@ -220,7 +259,7 @@ class BookingServiceTest {
 
         User user = new User();
 
-        Match match = mock(Match.class);
+        Match match = spy(futureMatch());
         when(match.getId()).thenReturn(1L);
 
         // ARRANGE: Prepare physical seats

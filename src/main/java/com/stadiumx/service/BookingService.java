@@ -8,6 +8,7 @@ import com.stadiumx.entity.BookingItem;
 import com.stadiumx.entity.Match;
 import com.stadiumx.entity.MatchSeat;
 import com.stadiumx.entity.User;
+import com.stadiumx.enums.MatchStatus;
 import com.stadiumx.enums.SeatStatus;
 import com.stadiumx.exception.ResourceNotFoundException;
 import com.stadiumx.repository.BookingRepository;
@@ -199,6 +200,13 @@ public class BookingService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Match not found")
                 );
+
+        if (match.getStatus() != MatchStatus.SCHEDULED
+                || !match.getMatchDateTime().isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException(
+                    "Bookings are only allowed for future scheduled matches"
+            );
+        }
 
         // 3. Reject duplicate seat IDs
         Set<Long> uniqueSeatIds =
