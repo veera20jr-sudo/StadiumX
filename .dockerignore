@@ -1,0 +1,10 @@
+.git
+.idea
+.mvn
+src
+*.md
+*.log
+.env
+.env.*
+target/*
+!target/*.jar
